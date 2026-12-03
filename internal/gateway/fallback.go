@@ -1772,6 +1772,7 @@ var restingUntil = struct {
 	// request (briefLeftOf). One asked so lately isn't handed another
 	// (handOnEvery)
 	askedResting map[string]time.Time
+	slowProbes   map[string]bool // first request after a model's slow rest
 }{m: map[string]time.Time{}, note: map[string]Rest{}, lifted: map[string]time.Time{}}
 
 // handOnEvery is how often at most a member resting for a while magpie
@@ -1807,6 +1808,37 @@ func askedLately(c candidate) bool {
 	defer restingUntil.Unlock()
 	at, ok := restingUntil.askedResting[c.restKey()]
 	return ok && time.Since(at) < handOnEvery
+}
+
+// takeSlowProbe holds a slow model on this key until its rest ends, then
+// lets one request find out whether it is back. The model can be in many
+// groups: all of them share its rest and its probe. A vendor's quota rest
+// stays on the usual path, where its own reset and reply are kept.
+func takeSlowProbe(c candidate, now time.Time) (release func(), back time.Time) {
+	id := c.restID()
+	restingUntil.Lock()
+	defer restingUntil.Unlock()
+	if now.Before(restingUntil.m[c.restKey()]) || (now.Before(restingUntil.m[id]) && restingUntil.note[id].Why != failSlow) {
+		return nil, time.Time{}
+	}
+	if restingUntil.slowProbes[id] {
+		return nil, now.Add(time.Second)
+	}
+	if restingUntil.note[id].Why != failSlow {
+		return nil, time.Time{}
+	}
+	if until := restingUntil.m[id]; now.Before(until) {
+		return nil, until
+	}
+	if restingUntil.slowProbes == nil {
+		restingUntil.slowProbes = make(map[string]bool)
+	}
+	restingUntil.slowProbes[id] = true
+	return func() {
+		restingUntil.Lock()
+		delete(restingUntil.slowProbes, id)
+		restingUntil.Unlock()
+	}, time.Time{}
 }
 
 // nextBrief takes from left the first not asked lately while it rested,

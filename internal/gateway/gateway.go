@@ -4314,7 +4314,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			}
 		}
 	}
+	var releaseSlowProbe func()
+	defer func() {
+		if releaseSlowProbe != nil {
+			releaseSlowProbe()
+		}
+	}()
 	for i := 0; i < len(cands); i++ {
+		if releaseSlowProbe != nil {
+			releaseSlowProbe()
+			releaseSlowProbe = nil
+		}
 		if failedRow != nil {
 			failedRow()
 			failedRow = nil
@@ -4340,6 +4350,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// nothing is held against this one (lan_reach.go)
 			skipped = append(skipped, c.label()+": "+unreachableSaid)
 			continue
+		}
+		var slowBack time.Time
+		releaseSlowProbe, slowBack = takeSlowProbe(c, time.Now())
+		if !slowBack.IsZero() {
+			// Let the original group's next member answer. When there
+			// is none, give the caller a time to try again without
+			// replaying the slow request.
+			skipped = append(skipped, c.label()+": waiting for a slow model to come back")
+			if i < len(cands)-1 {
+				continue
+			}
+			if !kept.sent {
+				wait := max(time.Until(slowBack), time.Second)
+				w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+			}
+			call.Status, call.Error = http.StatusServiceUnavailable, "the remaining model is recovering from a slow start"
+			failTo(w, kept, from, call.Status, call.Error)
+			break
 		}
 		if len(restLeft) > 0 {
 			// asked while it rests, as the one back soonest is, it isn't
