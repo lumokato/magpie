@@ -9,12 +9,12 @@ import time
 import uuid
 
 
-def sample(address, model):
-    conn = http.client.HTTPConnection(address, timeout=45)
-    headers = {'Content-Type': 'application/json', 'X-Session-Id': 'egress-' + uuid.uuid4().hex}
+def sample(address, model, *, max_tokens=2048, timeout=25):
+    conn = http.client.HTTPConnection(address, timeout=timeout)
+    headers = {'Content-Type': 'application/json', 'X-Session-Id': 'egress-pilot-' + uuid.uuid4().hex}
     if key := os.getenv('EGRESS_PROBE_TOKEN'):
         headers['Authorization'] = 'Bearer ' + key
-    payload = {'model': model, 'stream': True, 'max_tokens': 128,
+    payload = {'model': model, 'stream': True, 'max_tokens': max_tokens,
                'messages': [{'role': 'user', 'content': 'Reply with exactly EGRESS-OK. Do not use tools.'}]}
     start = time.monotonic()
     row = {'model': model, 'http': None, 'first_text_s': None, 'done': False, 'finish': None}
