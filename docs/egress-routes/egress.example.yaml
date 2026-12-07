@@ -34,6 +34,10 @@ proxies:
     server: 127.0.0.1
     port: 17890
     udp: false
+  # Explicit opt-in only: the host's current route, including its TUN rules.
+  - name: host-route
+    type: direct
+    udp: false
 proxy-groups:
   - name: public-failover
     type: fallback
