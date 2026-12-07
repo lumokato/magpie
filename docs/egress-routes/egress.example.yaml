@@ -1,0 +1,64 @@
+# Dedicated loopback-only Mihomo instance; do not merge into the desktop profile.
+mode: rule
+allow-lan: false
+ipv6: false
+log-level: info
+external-controller: 127.0.0.1:19386
+# Replace before starting; keep the generated runtime config private.
+secret: replace-before-starting
+profile:
+  store-selected: false
+tun:
+  enable: false
+dns:
+  enable: false
+listeners:
+  - name: lan-in
+    type: mixed
+    listen: 127.0.0.1
+    port: 19387
+  - name: public-in
+    type: mixed
+    listen: 127.0.0.1
+    port: 19388
+proxies:
+  # Local SSH -L endpoint → Tianjin loopback SOCKS → remote selected egress.
+  - name: tianjin-ssh-remote
+    type: socks5
+    server: 127.0.0.1
+    port: 18782
+    udp: false
+  # Existing desktop rule engine, without modifying its profile or TUN.
+  - name: desktop-rules
+    type: socks5
+    server: 127.0.0.1
+    port: 17890
+    udp: false
+proxy-groups:
+  - name: public-failover
+    type: fallback
+    proxies: [tianjin-ssh-remote, desktop-rules]
+    # Override with a credential-free endpoint on the same upstream domain
+    # where possible. This probes HTTPS across the entire path, not TCP alone.
+    url: https://www.gstatic.com/generate_204
+    expected-status: 204
+    interval: 5
+    timeout: 4000
+    lazy: false
+rules:
+  - AND,((IN-NAME,lan-in),(IP-CIDR,192.0.2.10/32,no-resolve),(DST-PORT,8317)),DIRECT
+  - IN-NAME,lan-in,REJECT
+  - IP-CIDR,0.0.0.0/8,REJECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,REJECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,REJECT,no-resolve
+  - IP-CIDR,127.0.0.0/8,REJECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,REJECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,REJECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,REJECT,no-resolve
+  - IP-CIDR6,::1/128,REJECT,no-resolve
+  - IP-CIDR6,fc00::/7,REJECT,no-resolve
+  - IP-CIDR6,fe80::/10,REJECT,no-resolve
+  # Enumerate the public pilot's actual upstream domains. Deny everything
+  # else; DNS for forwarded public domains is handled by the selected egress.
+  - DOMAIN,www.gstatic.com,public-failover
+  - MATCH,REJECT
